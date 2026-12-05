@@ -44,9 +44,11 @@ go build -ldflags "-X main.version=v1.2.0" .
 
 The value should match the release heading in `CHANGELOG.md`. It is used to
 select the current release and derive the default modal ID and browser storage
-key. A value of `dev` disables the new-release badge reminder behavior.
+key. The badge appears only when there are notes for the current version and
+the version is not `dev`. The modal can still show notes for other versions.
 
-Place the trigger and modal where the application needs them:
+Place the trigger and modal in either order. The version button uses the
+embedding application's Bootstrap link styles.
 
 ```gotemplate
 <nav>
@@ -58,6 +60,11 @@ Place the trigger and modal where the application needs them:
 ```
 
 The embedding application must load Bootstrap 5.
+
+The badge uses an inline script and the changelog styles use an inline
+stylesheet. If your Content Security Policy blocks them, the badge stays
+hidden and the changelog-specific styles do not apply. The modal can still
+open if Bootstrap's own assets are allowed.
 
 Customize the display with options:
 
@@ -73,8 +80,12 @@ content := changelog.PrepareWithOptions(markdown, version, changelog.Options{
 ```
 
 When `ModalID` and `StorageKey` are empty, go-changelog derives distinct,
-CSS-safe defaults from the current version. Set them explicitly when several
-displays represent the same version on one page.
+CSS-safe defaults from the current version. Use distinct `ModalID` values for
+displays of the same version on one page. Give each app on the same origin
+its own `StorageKey`: `localStorage` is shared across paths on that origin.
+
+Upgrading from punctuation-normalized defaults changes the default IDs and
+storage keys. The badge can reappear once for a release already seen.
 
 Release headings must use this format:
 

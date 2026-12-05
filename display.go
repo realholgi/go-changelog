@@ -3,6 +3,7 @@ package changelog
 import (
 	"bytes"
 	"embed"
+	"encoding/base64"
 	"html/template"
 	"strings"
 	"unicode"
@@ -21,14 +22,17 @@ type Options struct {
 }
 
 func (o Options) withDefaults(version string) Options {
-	identity := displayIdentity(version)
+	var suffix string
+	if o.ModalID == "" || o.StorageKey == "" {
+		suffix = base64.RawURLEncoding.EncodeToString([]byte(version))
+	}
 	if o.ModalID == "" {
-		o.ModalID = identity.modalID
+		o.ModalID = "changelogModal-" + suffix
 	} else {
 		o.ModalID = normalizeIdentifier(o.ModalID)
 	}
 	if o.StorageKey == "" {
-		o.StorageKey = identity.storageKey
+		o.StorageKey = "changelog_seen_" + suffix
 	}
 	if o.Title == "" {
 		o.Title = "Changelog"
@@ -43,19 +47,6 @@ func (o Options) withDefaults(version string) Options {
 		o.Confirm = "OK"
 	}
 	return o
-}
-
-type displayIDs struct {
-	modalID    string
-	storageKey string
-}
-
-func displayIdentity(version string) displayIDs {
-	suffix := normalizeIdentifier(version)
-	return displayIDs{
-		modalID:    "changelogModal-" + suffix,
-		storageKey: "changelog_seen_" + suffix,
-	}
 }
 
 func normalizeIdentifier(value string) string {
@@ -94,6 +85,7 @@ type view struct {
 	Version    string
 	HTML       template.HTML
 	Available  bool
+	ShowBadge  bool
 	ModalID    string
 	StorageKey string
 	Title      string
@@ -102,8 +94,8 @@ type view struct {
 	Confirm    string
 }
 
-// Trigger renders the version display and, when changelog content is
-// available, the trigger and badge for the Bootstrap modal.
+// Trigger renders the version and, when changelog content is available, a
+// button to open the Bootstrap modal. The badge requires current release notes.
 func (c Content) Trigger() template.HTML {
 	return execute(triggerTemplate, c.view())
 }
@@ -119,6 +111,7 @@ func (c Content) view() view {
 		Version:    c.currentVersion,
 		HTML:       template.HTML(c.HTML),
 		Available:  c.HTML != "",
+		ShowBadge:  c.hasCurrentRelease && c.currentVersion != "dev",
 		ModalID:    c.options.ModalID,
 		StorageKey: c.options.StorageKey,
 		Title:      c.options.Title,

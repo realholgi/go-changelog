@@ -1,13 +1,13 @@
 {{if .Available}}<style>
-#{{.ModalID}} .modal-body h3 { margin-top: 1.2rem; margin-bottom: 0.6rem; font-size: 1.1rem; }
-#{{.ModalID}} .modal-body h3:first-child { margin-top: 0; }
-#{{.ModalID}} .modal-body ul { margin-bottom: 0.8rem; padding-left: 1.5rem; }
-#{{.ModalID}} .modal-body li { margin-bottom: 0.4rem; }
-#{{.ModalID}} .changelog-section { margin-bottom: 1.5rem; padding-bottom: 1.5rem; border-bottom: 1px solid #e9ecef; }
-#{{.ModalID}} .changelog-section h3 { margin-top: 0; margin-bottom: 0.8rem; }
-#{{.ModalID}} .changelog-section:last-child { border-bottom: none; }
+.changelog-modal .modal-body h3 { margin-top: 1.2rem; margin-bottom: 0.6rem; font-size: 1.1rem; }
+.changelog-modal .modal-body h3:first-child { margin-top: 0; }
+.changelog-modal .modal-body ul { margin-bottom: 0.8rem; padding-left: 1.5rem; }
+.changelog-modal .modal-body li { margin-bottom: 0.4rem; }
+.changelog-modal .changelog-section { margin-bottom: 1.5rem; padding-bottom: 1.5rem; border-bottom: 1px solid #e9ecef; }
+.changelog-modal .changelog-section h3 { margin-top: 0; margin-bottom: 0.8rem; }
+.changelog-modal .changelog-section:last-child { border-bottom: none; }
 </style>
-<div class="modal fade" id="{{.ModalID}}" tabindex="-1" aria-labelledby="{{.ModalID}}Label" aria-hidden="true">
+<div class="modal fade changelog-modal" id="{{.ModalID}}" tabindex="-1" aria-labelledby="{{.ModalID}}Label" aria-hidden="true" data-changelog-storage-key="{{.StorageKey}}">
   <div class="modal-dialog modal-lg">
     <div class="modal-content">
       <div class="modal-header">
@@ -23,20 +23,39 @@
     </div>
   </div>
 </div>
-<script>
-(function () {
+{{if .ShowBadge}}<script>
+(function initBadge() {
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initBadge, {once: true});
+    return;
+  }
   var v = '{{.Version}}'.replace(/^v/, '');
-  if (v === 'dev') return;
   var badge = document.getElementById('{{.ModalID}}-badge');
   if (!badge) return;
-  var lastSeen = localStorage.getItem('{{.StorageKey}}');
+  var modal = document.getElementById('{{.ModalID}}');
+  var key = modal.dataset.changelogStorageKey;
+  var lastSeen;
+  try {
+    lastSeen = localStorage.getItem(key);
+  } catch {
+    // Storage can be blocked by the browser.
+  }
   if (lastSeen !== v) {
     badge.classList.remove('d-none');
   }
-  document.getElementById('{{.ModalID}}')
-    .addEventListener('show.bs.modal', function () {
-      localStorage.setItem('{{.StorageKey}}', v);
-      badge.classList.add('d-none');
-    });
+  modal.addEventListener('shown.bs.modal', function (event) {
+    if (event.relatedTarget === badge) {
+      // Bootstrap cannot return focus to the hidden badge.
+      modal.addEventListener('hidden.bs.modal', function () {
+        document.getElementById('{{.ModalID}}-version')?.focus();
+      }, {once: true});
+    }
+    badge.classList.add('d-none');
+    try {
+      localStorage.setItem(key, v);
+    } catch {
+      // The badge still works when the reminder cannot be saved.
+    }
+  });
 }());
-</script>{{end}}
+</script>{{end}}{{end}}

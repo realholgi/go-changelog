@@ -1,8 +1,8 @@
-{{if .Available}}<a href="#" class="text-white text-decoration-none" style="cursor: pointer;" data-bs-toggle="modal" data-bs-target="#{{.ModalID}}" title="{{.Title}}">
+{{if .Available}}<button type="button" id="{{.ModalID}}-version" class="btn btn-link p-0 border-0 align-baseline text-decoration-none" data-bs-toggle="modal" data-bs-target="#{{.ModalID}}" title="{{.Title}}">
   {{.Version}}
-</a>
-<a id="{{.ModalID}}-badge" href="#"
-   class="badge bg-warning text-dark ms-2 text-decoration-none d-none"
+</button>
+{{if .ShowBadge}}<button type="button" id="{{.ModalID}}-badge"
+   class="badge bg-warning text-dark ms-2 border-0 d-none"
    data-bs-toggle="modal" data-bs-target="#{{.ModalID}}">
   {{.NewIn}} {{.Version}}
-</a>{{else}}{{.Version}}{{end}}
+</button>{{end}}{{else}}{{.Version}}{{end}}

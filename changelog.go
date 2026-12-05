@@ -19,8 +19,9 @@ type Content struct {
 	HTML string
 	Date string
 
-	currentVersion string
-	options        Options
+	currentVersion    string
+	hasCurrentRelease bool
+	options           Options
 }
 
 // Prepare renders every non-empty release section with the default options.
@@ -39,6 +40,7 @@ func PrepareWithOptions(markdown, currentVersion string, options Options) Conten
 	var writer *bufio.Writer
 	var version, date, currentDate string
 	foundCurrent, sectionOpen := false, false
+	hasCurrentRelease := false
 	for node := document.FirstChild(); node != nil; node = node.NextSibling() {
 		if nextVersion, nextDate, ok := releaseHeading(node, markdown); ok {
 			if sectionOpen {
@@ -56,6 +58,9 @@ func PrepareWithOptions(markdown, currentVersion string, options Options) Conten
 			continue
 		}
 		if !sectionOpen {
+			if version == currentVersion {
+				hasCurrentRelease = true
+			}
 			escapedVersion := html.EscapeString(version)
 			output.WriteString(`<div class="changelog-section" data-version="`)
 			output.WriteString(escapedVersion)
@@ -80,10 +85,11 @@ func PrepareWithOptions(markdown, currentVersion string, options Options) Conten
 	}
 
 	return Content{
-		HTML:           output.String(),
-		Date:           currentDate,
-		currentVersion: currentVersion,
-		options:        options.withDefaults(currentVersion),
+		HTML:              output.String(),
+		Date:              currentDate,
+		currentVersion:    currentVersion,
+		hasCurrentRelease: hasCurrentRelease,
+		options:           options.withDefaults(currentVersion),
 	}
 }
 
