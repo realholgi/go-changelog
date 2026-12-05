@@ -25,7 +25,7 @@ import (
 var changelogMarkdown string
 
 // version is overridden for release builds with:
-// go build -ldflags "-X main.version=v1.2.0" .
+// go build -ldflags "-X main.version=1.2.0" .
 var version = "dev"
 
 func main() {
@@ -39,7 +39,7 @@ func main() {
 and inject the release version during the build:
 
 ```sh
-go build -ldflags "-X main.version=v1.2.0" .
+go build -ldflags "-X main.version=1.2.0" .
 ```
 
 The value should match the release heading in `CHANGELOG.md`. It is used to
