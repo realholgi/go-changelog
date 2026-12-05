@@ -3,15 +3,19 @@
 package changelog
 
 import (
-	"bytes"
+	"bufio"
 	"html"
 	"strings"
 
 	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/text"
 )
 
 // Content contains the rendered changelog and the current release date.
 type Content struct {
+	// HTML is rendered by Prepare. Modal inserts it without escaping.
+	// Assign only trusted HTML to this field.
 	HTML string
 	Date string
 
@@ -27,87 +31,72 @@ func Prepare(markdown, currentVersion string) Content {
 // PrepareWithOptions renders every non-empty release section in source order
 // and configures the display.
 func PrepareWithOptions(markdown, currentVersion string, options Options) Content {
-	document := parseReleaseDocument(markdown)
-	options = options.withDefaults(currentVersion)
+	source := []byte(markdown)
+	document := markdownEngine.Parser().Parse(text.NewReader(source))
+	renderer := markdownEngine.Renderer()
 
 	var output strings.Builder
-	for _, release := range document.releases {
-		first := document.first(release.version)
-		section := first.section
-		if section == "" {
+	var writer *bufio.Writer
+	var version, date, currentDate string
+	foundCurrent, sectionOpen := false, false
+	for node := document.FirstChild(); node != nil; node = node.NextSibling() {
+		if nextVersion, nextDate, ok := releaseHeading(node, markdown); ok {
+			if sectionOpen {
+				output.WriteString(`</div>`)
+				sectionOpen = false
+			}
+			version, date = nextVersion, nextDate
+			if !foundCurrent && version == currentVersion {
+				currentDate = date
+				foundCurrent = true
+			}
 			continue
 		}
-
-		date := first.date
-		output.WriteString(`<div class="changelog-section" data-version="`)
-		output.WriteString(html.EscapeString(first.version))
-		output.WriteString(`"><h3>Version `)
-		output.WriteString(html.EscapeString(first.version))
-		if date != "" {
-			output.WriteString(` — `)
-			output.WriteString(html.EscapeString(date))
+		if version == "" || node.Kind() == ast.KindLinkReferenceDefinition {
+			continue
 		}
-		output.WriteString(`</h3>`)
-		output.WriteString(markdownToHTML(section))
+		if !sectionOpen {
+			escapedVersion := html.EscapeString(version)
+			output.WriteString(`<div class="changelog-section" data-version="`)
+			output.WriteString(escapedVersion)
+			output.WriteString(`"><h3>Version `)
+			output.WriteString(escapedVersion)
+			if date != "" {
+				output.WriteString(` — `)
+				output.WriteString(html.EscapeString(date))
+			}
+			output.WriteString(`</h3>`)
+			sectionOpen = true
+		}
+		if writer == nil {
+			writer = bufio.NewWriter(&output)
+		}
+		if err := renderer.Render(writer, source, node); err != nil {
+			panic(err) // The default renderer writes only to an in-memory buffer.
+		}
+	}
+	if sectionOpen {
 		output.WriteString(`</div>`)
 	}
 
 	return Content{
 		HTML:           output.String(),
-		Date:           document.first(currentVersion).date,
+		Date:           currentDate,
 		currentVersion: currentVersion,
-		options:        options,
+		options:        options.withDefaults(currentVersion),
 	}
 }
 
-type release struct {
-	version string
-	date    string
-	section string
-}
+var markdownEngine = goldmark.New()
 
-type releaseDocument struct {
-	releases       []release
-	firstByVersion map[string]release
-}
-
-func parseReleaseDocument(markdown string) releaseDocument {
-	lines := strings.Split(markdown, "\n")
-	var releases []release
-	start := -1
-	var current release
-	for i, line := range lines {
-		version, date, ok := releaseHeading(line)
-		if !ok {
-			continue
-		}
-		if start != -1 {
-			current.section = strings.TrimSpace(strings.Join(lines[start:i], "\n"))
-			releases = append(releases, current)
-		}
-		current = release{version: version, date: date}
-		start = i + 1
+func releaseHeading(node ast.Node, markdown string) (version, date string, ok bool) {
+	heading, ok := node.(*ast.Heading)
+	if !ok || heading.Level != 2 || heading.Lines().Len() == 0 {
+		return "", "", false
 	}
-	if start != -1 {
-		current.section = strings.TrimSpace(strings.Join(lines[start:], "\n"))
-		releases = append(releases, current)
-	}
-
-	firstByVersion := make(map[string]release, len(releases))
-	for _, release := range releases {
-		if _, exists := firstByVersion[release.version]; !exists {
-			firstByVersion[release.version] = release
-		}
-	}
-	return releaseDocument{releases: releases, firstByVersion: firstByVersion}
-}
-
-func (d releaseDocument) first(version string) release {
-	return d.firstByVersion[version]
-}
-
-func releaseHeading(line string) (version, date string, ok bool) {
-	line = strings.TrimSuffix(line, "\r")
+	segment := heading.Lines().At(0)
+	lineStart := strings.LastIndexByte(markdown[:segment.Start], '\n') + 1
+	line := markdown[lineStart:segment.Stop]
 	if !strings.HasPrefix(line, "## [") {
 		return "", "", false
 	}
@@ -126,12 +115,4 @@ func releaseHeading(line string) (version, date string, ok bool) {
 		date = strings.TrimSpace(strings.TrimPrefix(rest, "- "))
 	}
 	return version, date, true
-}
-
-func markdownToHTML(markdown string) string {
-	var output bytes.Buffer
-	if err := goldmark.Convert([]byte(markdown), &output); err != nil {
-		return markdown
-	}
-	return output.String()
 }

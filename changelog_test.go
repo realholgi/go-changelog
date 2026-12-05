@@ -20,41 +20,59 @@ func TestReleaseSectionStopsAtNextRelease(t *testing.T) {
 
 - Older`
 
-	document := parseReleaseDocument(markdown)
-	if got, want := document.first("Unreleased").section, "- Not released yet"; got != want {
-		t.Fatalf("first(Unreleased).section = %q, want %q", got, want)
-	}
-	if got, want := document.first("1.2.0").section, "- Released"; got != want {
-		t.Fatalf("first(1.2.0).section = %q, want %q", got, want)
-	}
-	if got := document.first("9.9.9").section; got != "" {
-		t.Fatalf("first(unknown).section = %q, want empty", got)
-	}
-}
-
-func TestEmptyReleaseDoesNotIncludeNextRelease(t *testing.T) {
-	markdown := "## [Empty]\n\n## [Populated]\n\n- Content\n"
-	if got := parseReleaseDocument(markdown).first("Empty").section; got != "" {
-		t.Fatalf("first(Empty).section = %q, want empty", got)
+	html := Prepare(markdown, "1.2.0").HTML
+	for _, want := range []string{
+		`data-version="Unreleased"><h3>Version Unreleased</h3><ul>` + "\n<li>Not released yet</li>",
+		`data-version="1.2.0"><h3>Version 1.2.0 — 2026-07-24</h3><ul>` + "\n<li>Released</li>",
+		`data-version="1.1.0"><h3>Version 1.1.0</h3><ul>` + "\n<li>Older</li>",
+	} {
+		if !strings.Contains(html, want) {
+			t.Fatalf("missing release body %q in:\n%s", want, html)
+		}
 	}
 }
 
-func TestDuplicateVersionsUseTheFirstSection(t *testing.T) {
+func TestEmptyFirstDuplicateKeepsDateAndLaterBody(t *testing.T) {
+	markdown := "## [1.0.0] - 2026-01-01\n\n## [1.0.0] - 2026-02-01\n\n- Content\n"
+	got := Prepare(markdown, "1.0.0")
+	if got.Date != "2026-01-01" || strings.Count(got.HTML, `data-version="1.0.0"`) != 1 ||
+		!strings.Contains(got.HTML, ">Content</li>") {
+		t.Fatalf("got date %q and HTML:\n%s", got.Date, got.HTML)
+	}
+}
+
+func TestDuplicateVersionsRenderBothSections(t *testing.T) {
 	markdown := "## [1.0.0] - 2026-01-01\n\n- First\n\n## [1.0.0] - 2026-02-01\n\n- Second\n"
 	got := Prepare(markdown, "1.0.0")
 
 	if got.Date != "2026-01-01" {
 		t.Fatalf("Date = %q, want first heading date", got.Date)
 	}
-	if strings.Count(got.HTML, ">First</li>") != 2 || strings.Contains(got.HTML, ">Second</li>") {
-		t.Fatalf("HTML does not preserve first-section lookup:\n%s", got.HTML)
+	first, second := strings.Index(got.HTML, ">First</li>"), strings.Index(got.HTML, ">Second</li>")
+	if first < 0 || second <= first || strings.Count(got.HTML, `data-version="1.0.0"`) != 2 {
+		t.Fatalf("HTML does not render both sections in source order:\n%s", got.HTML)
 	}
 }
 
 func TestReleaseHeadingRemainsPermissive(t *testing.T) {
-	document := parseReleaseDocument("## [1.0.0] notes\n\n- Content\n")
-	if got := document.first("1.0.0").section; got != "- Content" {
-		t.Fatalf("first(1.0.0).section = %q, want content", got)
+	got := Prepare("## [1.0.0] notes\n\n- Content\n", "1.0.0")
+	if !strings.Contains(got.HTML, ">Content</li>") {
+		t.Fatalf("missing release body:\n%s", got.HTML)
+	}
+}
+
+func TestReleaseHeadingsInsideFencesAreCode(t *testing.T) {
+	for _, fence := range []string{"```", "~~~"} {
+		t.Run(fence, func(t *testing.T) {
+			markdown := "## [1.0.0]\n\n" + fence + "markdown\n## [Example]\n" + fence +
+				"\n\nAfter the example.\n\n## [0.9.0]\n\nOlder.\n"
+			got := Prepare(markdown, "1.0.0").HTML
+			if strings.Contains(got, `data-version="Example"`) ||
+				!strings.Contains(got, "## [Example]\n</code></pre>\n<p>After the example.</p>\n</div>") ||
+				!strings.Contains(got, `data-version="0.9.0"`) {
+				t.Fatalf("fence changed release boundaries:\n%s", got)
+			}
+		})
 	}
 }
 
@@ -79,11 +97,26 @@ func TestMissingCurrentVersionHasNoDate(t *testing.T) {
 	}
 }
 
-func TestMarkdownToHTML(t *testing.T) {
-	got := markdownToHTML("### Added\n\n- **New** feature\n")
-	want := "<h3>Added</h3>\n<ul>\n<li><strong>New</strong> feature</li>\n</ul>\n"
-	if got != want {
-		t.Fatalf("markdownToHTML() = %q, want %q", got, want)
+func TestReleaseDateExcludesClosingHeadingMarkers(t *testing.T) {
+	got := Prepare("## [1.0.0] - 2026-01-01 ###\r\n\r\n- New\r\n", "1.0.0")
+	if got.Date != "2026-01-01" || !strings.Contains(got.HTML, "Version 1.0.0 — 2026-01-01</h3>") {
+		t.Fatalf("got date %q and HTML:\n%s", got.Date, got.HTML)
+	}
+}
+
+func TestReleasePreservesLeadingIndentedCode(t *testing.T) {
+	got := Prepare("## [1.0.0]\n\n    **literal**\n\n### Added\n\n- **New** feature\n", "1.0.0").HTML
+	want := "<pre><code>**literal**\n</code></pre>\n<h3>Added</h3>\n<ul>\n<li><strong>New</strong> feature</li>\n</ul>\n"
+	if !strings.Contains(got, want) {
+		t.Fatalf("release body lost code indentation or Markdown formatting:\n%s", got)
+	}
+}
+
+func TestReleaseResolvesReferencesAcrossSections(t *testing.T) {
+	markdown := "## [1.0.0]\n\nSee the [guide][docs].\n\n## [0.9.0]\n\nOlder.\n\n[docs]: https://example.com/guide\n"
+	got := Prepare(markdown, "1.0.0").HTML
+	if !strings.Contains(got, `See the <a href="https://example.com/guide">guide</a>.`) {
+		t.Fatalf("release body lost its link definition:\n%s", got)
 	}
 }
 

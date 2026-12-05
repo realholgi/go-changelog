@@ -86,7 +86,11 @@ Release headings must use this format:
 
 `Content.HTML` contains every non-empty release section. `Content.Date`
 contains the date of the current version when that version exists in the
-changelog.
+changelog. If a version appears more than once, its first heading supplies
+the date and each non-empty section is rendered once.
+
+If you assign `Content.HTML` yourself, use only trusted HTML. `Modal()` inserts
+it without escaping.
 
 ## License
 
