@@ -26,4 +26,6 @@ jobs:
           cache: true
 
       - name: Run tests
+        env:
+          CHANGELOG_CHROME: google-chrome
         run: go test ./...

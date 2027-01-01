@@ -1,7 +1,9 @@
 package changelog
 
 import (
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -51,6 +53,49 @@ func TestDuplicateVersionsRenderBothSections(t *testing.T) {
 	first, second := strings.Index(got.HTML, ">First</li>"), strings.Index(got.HTML, ">Second</li>")
 	if first < 0 || second <= first || strings.Count(got.HTML, `data-version="1.0.0"`) != 2 {
 		t.Fatalf("HTML does not render both sections in source order:\n%s", got.HTML)
+	}
+}
+
+func TestPrepareConcurrentCallsKeepReleaseStateIsolated(t *testing.T) {
+	const count = 8
+	var wait sync.WaitGroup
+	for i := range count {
+		wait.Add(1)
+		go func(version string) {
+			defer wait.Done()
+			got := Prepare("## ["+version+"]\n\n- "+version+"\n", version)
+			if got.Date != "" || !strings.Contains(got.HTML, `data-version="`+version+`"`) ||
+				!strings.Contains(got.HTML, ">"+version+"</li>") {
+				t.Errorf("version %q produced another call's output: %+v", version, got)
+			}
+		}(strconv.Itoa(i))
+	}
+	wait.Wait()
+}
+
+func TestCommentOnlyCurrentReleaseDoesNotShowBadge(t *testing.T) {
+	for name, body := range map[string]string{
+		"single line": "<!-- TODO -->",
+		"multiline":   "<!--\nTODO\n-->",
+		"blockquote":  "> <!--\n> TODO\n> -->",
+		"list":        "- <!--\n  TODO\n  -->",
+		"inline":      "### <!-- TODO -->",
+	} {
+		t.Run(name, func(t *testing.T) {
+			markdown := "## [1.0.0] - 2026-07-24\n\n" + body + "\n\n## [0.9.0]\n\n- Older\n"
+			got := Prepare(markdown, "1.0.0")
+			if got.Date != "2026-07-24" || !strings.Contains(got.HTML, "<li>Older</li>") ||
+				strings.Contains(got.HTML, `data-version="1.0.0"`) || strings.Contains(string(got.Trigger()), "New in") {
+				t.Fatalf("comment-only release became current notes: date=%q HTML=%s Trigger=%s", got.Date, got.HTML, got.Trigger())
+			}
+		})
+	}
+}
+
+func TestReleaseKeepsNotesNextToSuppressedHTML(t *testing.T) {
+	got := Prepare("## [1.0.0]\n\n> <!--\n> TODO\n> -->\n>\n> **Visible**", "1.0.0")
+	if !strings.Contains(got.HTML, "<strong>Visible</strong>") || !strings.Contains(string(got.Trigger()), "New in") {
+		t.Fatalf("lost visible release notes: HTML=%s Trigger=%s", got.HTML, got.Trigger())
 	}
 }
 

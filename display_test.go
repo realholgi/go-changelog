@@ -16,7 +16,7 @@ func TestDisplayWithDefaultOptions(t *testing.T) {
 
 	for _, want := range []string{
 		`data-bs-target="#` + id + `"`,
-		`id="` + id + `-badge"`,
+		`data-changelog-badge-for="` + id + `"`,
 		`New in v1.2.0`,
 	} {
 		if !strings.Contains(trigger, want) {
@@ -72,13 +72,44 @@ func TestDisplayNormalizesCustomModalID(t *testing.T) {
 	}
 }
 
+func TestModalNamesDoNotClaimDerivedIDs(t *testing.T) {
+	first := string(PrepareWithOptions(
+		"## [1.0.0]\n\n- First\n", "1.0.0", Options{ModalID: "notes"},
+	).Modal())
+	second := string(PrepareWithOptions(
+		"## [1.0.0]\n\n- Second\n", "1.0.0", Options{ModalID: "notesLabel"},
+	).Modal())
+	combined := first + second
+	if strings.Count(combined, `id="`) != 2 || strings.Contains(combined, "aria-labelledby=") {
+		t.Fatalf("modal names must not claim derived IDs:\n%s", combined)
+	}
+}
+
+func TestDisplayControlsHaveNoDerivedIDCollisions(t *testing.T) {
+	first := string(PrepareWithOptions(
+		"## [1.0.0]\n\n- First\n", "1.0.0", Options{ModalID: "first"},
+	).Trigger())
+	second := string(PrepareWithOptions(
+		"## [1.0.0]\n\n- Second\n", "1.0.0", Options{ModalID: "first-badge"},
+	).Trigger())
+	if strings.Contains(first+second, `id="`) {
+		t.Fatalf("widget controls must not claim derived IDs:\n%s\n%s", first, second)
+	}
+	if !strings.Contains(first, `data-changelog-badge-for="first"`) ||
+		!strings.Contains(second, `data-changelog-badge-for="first-badge"`) {
+		t.Fatalf("controls do not identify their modal:\n%s\n%s", first, second)
+	}
+}
+
 func TestDefaultDisplayIdentityDistinguishesVersions(t *testing.T) {
 	const markdown = "## [Unreleased]\n\n- New\n"
-	first := string(Prepare(markdown, "1.2.3+build").Modal())
-	second := string(Prepare(markdown, "1.2.3-build").Modal())
-	for _, attr := range []string{"id", "data-changelog-storage-key"} {
-		if displayAttribute(t, first, attr) == displayAttribute(t, second, attr) {
-			t.Errorf("different versions share %s", attr)
+	for _, versions := range [][2]string{{"1.2.3+build", "1.2.3-build"}, {"v1", "v1>"}} {
+		first := string(Prepare(markdown, versions[0]).Modal())
+		second := string(Prepare(markdown, versions[1]).Modal())
+		for _, attr := range []string{"id", "data-changelog-storage-key"} {
+			if displayAttribute(t, first, attr) == displayAttribute(t, second, attr) {
+				t.Errorf("versions %q share %s", versions, attr)
+			}
 		}
 	}
 }
@@ -129,7 +160,6 @@ func TestDisplayWithCustomOptions(t *testing.T) {
 
 	for _, want := range []string{
 		`id="releaseNotes"`,
-		`id="releaseNotes-badge"`,
 		`Fresh in 2.0.0`,
 		`Release notes`,
 		`aria-label="Dismiss"`,
@@ -138,6 +168,23 @@ func TestDisplayWithCustomOptions(t *testing.T) {
 	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("display does not contain %q:\n%s", want, got)
+		}
+	}
+}
+
+func TestDirectContentGetsDisplayDefaults(t *testing.T) {
+	content := Content{HTML: "<p>Notes</p>"}
+	trigger, modal := string(content.Trigger()), string(content.Modal())
+	id := displayAttribute(t, modal, "id")
+	for _, want := range []string{
+		`data-bs-target="#` + id + `"`,
+		`aria-label="Changelog"`,
+		`aria-label="Close"`,
+		`>Changelog</h5>`,
+		`>OK</button>`,
+	} {
+		if !strings.Contains(trigger+modal, want) {
+			t.Fatalf("direct Content display missing %q:\n%s\n%s", want, trigger, modal)
 		}
 	}
 }

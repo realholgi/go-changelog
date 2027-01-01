@@ -82,16 +82,17 @@ var triggerTemplate = template.Must(template.ParseFS(displayTemplates, "template
 var modalTemplate = template.Must(template.ParseFS(displayTemplates, "templates/modal.html"))
 
 type view struct {
-	Version    string
-	HTML       template.HTML
-	Available  bool
-	ShowBadge  bool
-	ModalID    string
-	StorageKey string
-	Title      string
-	NewIn      string
-	Close      string
-	Confirm    string
+	Version           string
+	HTML              template.HTML
+	Available         bool
+	ShowBadge         bool
+	ModalID           string
+	StorageKey        string
+	DefaultStorageKey bool
+	Title             string
+	NewIn             string
+	Close             string
+	Confirm           string
 }
 
 // Trigger renders the version and, when changelog content is available, a
@@ -107,17 +108,22 @@ func (c Content) Modal() template.HTML {
 }
 
 func (c Content) view() view {
+	options := c.options
+	if options.ModalID == "" {
+		options = options.withDefaults(c.currentVersion)
+	}
 	return view{
-		Version:    c.currentVersion,
-		HTML:       template.HTML(c.HTML),
-		Available:  c.HTML != "",
-		ShowBadge:  c.hasCurrentRelease && c.currentVersion != "dev",
-		ModalID:    c.options.ModalID,
-		StorageKey: c.options.StorageKey,
-		Title:      c.options.Title,
-		NewIn:      c.options.NewIn,
-		Close:      c.options.Close,
-		Confirm:    c.options.Confirm,
+		Version:           c.currentVersion,
+		HTML:              template.HTML(c.HTML),
+		Available:         c.HTML != "",
+		ShowBadge:         c.hasCurrentRelease && c.currentVersion != "dev",
+		ModalID:           options.ModalID,
+		StorageKey:        options.StorageKey,
+		DefaultStorageKey: c.defaultStorageKey,
+		Title:             options.Title,
+		NewIn:             options.NewIn,
+		Close:             options.Close,
+		Confirm:           options.Confirm,
 	}
 }
 

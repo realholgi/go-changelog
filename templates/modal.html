@@ -7,11 +7,11 @@
 .changelog-modal .changelog-section h3 { margin-top: 0; margin-bottom: 0.8rem; }
 .changelog-modal .changelog-section:last-child { border-bottom: none; }
 </style>
-<div class="modal fade changelog-modal" id="{{.ModalID}}" tabindex="-1" aria-labelledby="{{.ModalID}}Label" aria-hidden="true" data-changelog-storage-key="{{.StorageKey}}">
+<div class="modal fade changelog-modal" id="{{.ModalID}}" tabindex="-1" aria-label="{{.Title}}" aria-hidden="true" data-changelog-storage-key="{{.StorageKey}}">
   <div class="modal-dialog modal-lg">
     <div class="modal-content">
       <div class="modal-header">
-        <h5 class="modal-title" id="{{.ModalID}}Label">{{.Title}}</h5>
+        <h5 class="modal-title">{{.Title}}</h5>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{.Close}}"></button>
       </div>
       <div class="modal-body">
@@ -24,38 +24,84 @@
   </div>
 </div>
 {{if .ShowBadge}}<script>
-(function initBadge() {
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', initBadge, {once: true});
-    return;
-  }
-  var v = '{{.Version}}'.replace(/^v/, '');
-  var badge = document.getElementById('{{.ModalID}}-badge');
-  if (!badge) return;
+(function () {
   var modal = document.getElementById('{{.ModalID}}');
-  var key = modal.dataset.changelogStorageKey;
-  var lastSeen;
-  try {
-    lastSeen = localStorage.getItem(key);
-  } catch {
-    // Storage can be blocked by the browser.
-  }
-  if (lastSeen !== v) {
-    badge.classList.remove('d-none');
-  }
+  if (!modal) return;
+  var version = '{{.Version}}';
+  var namespace = modal.dataset.changelogStorageKey;
+  var key = namespace + ':' + encodeURIComponent(version);
+  var legacyKey = {{if .DefaultStorageKey}}namespace{{else}}null{{end}};
+  var badges = function () {
+    return Array.from(document.querySelectorAll('[data-changelog-badge-for]'))
+      .filter(function (element) { return element.dataset.changelogBadgeFor === modal.id; });
+  };
+  var seenOnPage = window.__changelogSeen || (window.__changelogSeen = Object.create(null));
+  var pairedTrigger = function (badge) {
+    var trigger = badge.previousElementSibling;
+    if (trigger?.dataset.changelogVersionFor === modal.id) return trigger;
+  };
+  var setSeen = function () {
+    seenOnPage[key] = true;
+    badges().forEach(function (badge) {
+      var restoreFocus = document.activeElement === badge;
+      badge.classList.add('d-none');
+      if (restoreFocus) pairedTrigger(badge)?.focus();
+    });
+  };
+  var persist = function () {
+    try {
+      localStorage.setItem(key, version);
+    } catch {
+      // The current page remembers the acknowledgment; a later page may remind again.
+    }
+  };
+  var showReminder = function () {
+    var seen = seenOnPage[key];
+    if (!seen) {
+      try {
+        seen = localStorage.getItem(key) === version;
+        if (!seen && legacyKey && localStorage.getItem(legacyKey) === version.replace(/^v/, '')) {
+          seen = true;
+          persist();
+        }
+      } catch {
+        // Storage can be blocked by the browser.
+      }
+    }
+    if (seen) {
+      setSeen();
+    } else {
+      badges().forEach(function (badge) { badge.classList.remove('d-none'); });
+    }
+  };
   modal.addEventListener('shown.bs.modal', function (event) {
-    if (event.relatedTarget === badge) {
-      // Bootstrap cannot return focus to the hidden badge.
+    if (event.target !== modal) return;
+    if (event.relatedTarget?.dataset?.changelogBadgeFor === modal.id) {
+      var trigger = pairedTrigger(event.relatedTarget);
       modal.addEventListener('hidden.bs.modal', function () {
-        document.getElementById('{{.ModalID}}-version')?.focus();
+        trigger?.focus();
       }, {once: true});
     }
-    badge.classList.add('d-none');
+    setSeen();
+    document.dispatchEvent(new CustomEvent('changelog:seen', {detail: key}));
+    persist();
+  });
+  document.addEventListener('changelog:seen', function (event) {
+    if (event.detail === key) setSeen();
+  });
+  window.addEventListener('storage', function (event) {
+    if (event.key !== key || event.newValue !== version) return;
     try {
-      localStorage.setItem(key, v);
+      if (event.storageArea === localStorage) setSeen();
     } catch {
-      // The badge still works when the reminder cannot be saved.
+      // Access to localStorage can be blocked.
     }
   });
+  window.addEventListener('pageshow', showReminder);
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', showReminder, {once: true});
+  } else {
+    showReminder();
+  }
 }());
 </script>{{end}}{{end}}

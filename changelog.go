@@ -4,6 +4,7 @@ package changelog
 
 import (
 	"bufio"
+	"bytes"
 	"html"
 	"strings"
 
@@ -22,6 +23,7 @@ type Content struct {
 	currentVersion    string
 	hasCurrentRelease bool
 	options           Options
+	defaultStorageKey bool
 }
 
 // Prepare renders every non-empty release section with the default options.
@@ -54,7 +56,7 @@ func PrepareWithOptions(markdown, currentVersion string, options Options) Conten
 			}
 			continue
 		}
-		if version == "" || node.Kind() == ast.KindLinkReferenceDefinition {
+		if version == "" || !hasNotes(node, source) {
 			continue
 		}
 		if !sectionOpen {
@@ -90,10 +92,29 @@ func PrepareWithOptions(markdown, currentVersion string, options Options) Conten
 		currentVersion:    currentVersion,
 		hasCurrentRelease: hasCurrentRelease,
 		options:           options.withDefaults(currentVersion),
+		defaultStorageKey: options.StorageKey == "",
 	}
 }
 
 var markdownEngine = goldmark.New()
+
+func hasNotes(node ast.Node, source []byte) bool {
+	switch node.Kind() {
+	case ast.KindHTMLBlock, ast.KindRawHTML, ast.KindLinkReferenceDefinition:
+		return false
+	case ast.KindText:
+		return len(bytes.TrimSpace(node.(*ast.Text).Value(source))) != 0
+	case ast.KindBlockquote, ast.KindList, ast.KindListItem, ast.KindParagraph, ast.KindTextBlock, ast.KindHeading, ast.KindEmphasis:
+		for child := node.FirstChild(); child != nil; child = child.NextSibling() {
+			if hasNotes(child, source) {
+				return true
+			}
+		}
+		return false
+	default:
+		return true
+	}
+}
 
 func releaseHeading(node ast.Node, markdown string) (version, date string, ok bool) {
 	heading, ok := node.(*ast.Heading)
